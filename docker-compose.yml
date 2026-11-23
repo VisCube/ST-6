@@ -1,0 +1,33 @@
+services:
+  rabbitmq:
+    image: rabbitmq:4.2-management
+    environment:
+      RABBITMQ_DEFAULT_USER: jobs
+      RABBITMQ_DEFAULT_PASS: jobs
+    ports:
+      - "127.0.0.1:15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  service-a:
+    build: .
+    environment:
+      AMQP_URL: amqp://jobs:jobs@rabbitmq:5672/
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  service-b:
+    build: .
+    command: ["python", "-m", "service_b.main"]
+    environment:
+      AMQP_URL: amqp://jobs:jobs@rabbitmq:5672/
+      ACK_DELAY_SECONDS: ${ACK_DELAY_SECONDS:-0}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
