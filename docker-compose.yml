@@ -1,25 +1,46 @@
 services:
   rabbitmq:
     image: rabbitmq:4.2-management
+    hostname: rabbitmq
     environment:
       RABBITMQ_DEFAULT_USER: jobs
       RABBITMQ_DEFAULT_PASS: jobs
     ports:
       - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       interval: 5s
       timeout: 5s
       retries: 12
 
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: jobs
+      POSTGRES_PASSWORD: jobs
+      POSTGRES_DB: jobs
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/10-worker.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "jobs", "-d", "jobs_worker"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
   service-a:
     build: .
     environment:
       AMQP_URL: amqp://jobs:jobs@rabbitmq:5672/
+      DATABASE_URL: postgresql://jobs:jobs@postgres:5432/jobs
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
       rabbitmq:
+        condition: service_healthy
+      postgres:
         condition: service_healthy
 
   service-b:
@@ -27,7 +48,14 @@ services:
     command: ["python", "-m", "service_b.main"]
     environment:
       AMQP_URL: amqp://jobs:jobs@rabbitmq:5672/
+      DATABASE_URL: postgresql://jobs:jobs@postgres:5432/jobs_worker
       ACK_DELAY_SECONDS: ${ACK_DELAY_SECONDS:-0}
     depends_on:
       rabbitmq:
         condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+volumes:
+  rabbitmq-data:
+  postgres-data:
